@@ -1,0 +1,105 @@
+name: Build busybox (armv7, fixed sched_setattr)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install build deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential git wget xz-utils make ca-certificates unzip
+
+      - name: Download Android NDK r27b
+        run: |
+          // Same NDK version as the original libbusybox.so (r27b, 12297006)
+          NDK=android-ndk-r27b
+          wget -q https://dl.google.com/android/repository/${NDK}-linux.zip
+          unzip -q ${NDK}-linux.zip
+          echo "NDK=$PWD/${NDK}" >> $GITHUB_ENV
+          echo "TOOLCHAIN=$PWD/${NDK}/toolchains/llvm/prebuilt/linux-x86_64" >> $GITHUB_ENV
+
+      - name: Download busybox source
+        run: |
+          // BusyBox 1.36.1 is stable and builds cleanly with NDK r27b
+          wget -q https://busybox.net/downloads/busybox-1.36.1.tar.bz2
+          tar xf busybox-1.36.1.tar.bz2
+          mv busybox-1.36.1 busybox
+
+      - name: Apply patch (disable sched_setattr)
+        run: |
+          cd busybox
+          // Patch removes any direct sched_setattr() usage
+          patch -p1 < ../patches/0001-disable-sched-setattr.patch || true
+
+      - name: Configure busybox (static, armv7)
+        run: |
+          cd busybox
+          make distclean || true
+          make defconfig
+
+          // Static build, no PIE — matches original libbusybox.so
+          sed -i 's/^# CONFIG_STATIC is not set/CONFIG_STATIC=y/' .config
+          sed -i 's/^CONFIG_PIE=y/# CONFIG_PIE is not set/' .config
+
+          // Disable the three applets that call sched_setattr (syscall 384)
+          sed -i 's/^CONFIG_CHRT=y/# CONFIG_CHRT is not set/' .config || true
+          sed -i 's/^CONFIG_IONICE=y/# CONFIG_IONICE is not set/' .config || true
+          sed -i 's/^CONFIG_TASKSET=y/# CONFIG_TASKSET is not set/' .config || true
+
+          // Ensure core applets are enabled
+          for a in sh ls cat cp mv rm mkdir rmdir ln grep sed awk find xargs \
+                   ps kill sleep echo printf test true false chmod chown \
+                   tar gzip gunzip bzip2 unzip wget ping ifconfig ip \
+                   mount umount df du free top head tail wc sort uniq \
+                   cut tr tee env id whoami uname date; do
+            sed -i "s/^# CONFIG_${a^^} is not set/CONFIG_${a^^}=y/" .config || true
+          done
+
+          make oldconfig </dev/null || true
+
+      - name: Build
+        run: |
+          cd busybox
+          export PATH="$TOOLCHAIN/bin:$PATH"
+          // API 21 — lowest level that still works on kernel 3.14
+          // -march=armv7-a -mfloat-abi=softfp — matches armeabi-v7a device
+          make -j$(nproc) \
+            ARCH=arm \
+            CROSS_COMPILE=arm-linux-gnueabihf- \
+            CC="$TOOLCHAIN/bin/armv7a-linux-androideabi21-clang" \
+            HOSTCC=gcc \
+            LDFLAGS="-static -Wl,--build-id=sha1" \
+            CFLAGS="-O2 -march=armv7-a -mfloat-abi=softfp -mfpu=vfpv3-d16 -D__ANDROID_API__=21 -fPIC"
+
+      - name: Verify ELF
+        run: |
+          file busybox/busybox
+          readelf -h busybox/busybox
+          readelf -A busybox/busybox || true
+
+      - name: Rename to libbusybox.so
+        run: |
+          // Output name matches the original file so it can replace it directly
+          mkdir -p out
+          cp busybox/busybox out/libbusybox.so
+          chmod 755 out/libbusybox.so
+          file out/libbusybox.so
+          ls -la out/
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: libbusybox-armv7-fixed
+          path: out/libbusybox.so
+          if-no-files-found: error
