@@ -33,6 +33,7 @@ jobs:
           unzip -q ${NDK}-linux.zip
           echo "NDK=$PWD/${NDK}" >> $GITHUB_ENV
           echo "TOOLCHAIN=$PWD/${NDK}/toolchains/llvm/prebuilt/linux-x86_64" >> $GITHUB_ENV
+          echo "BIN=$PWD/${NDK}/toolchains/llvm/prebuilt/linux-x86_64/bin" >> $GITHUB_ENV
 
       - name: Download busybox source
         run: |
@@ -76,16 +77,24 @@ jobs:
       - name: Build
         run: |
           cd busybox
-          export PATH="$TOOLCHAIN/bin:$PATH"
+          export PATH="$BIN:$PATH"
           # API 21 - lowest level that still works on kernel 3.14
           # -march=armv7-a -mfloat-abi=softfp - matches armeabi-v7a device
+          # All binutils (ar/nm/strip/ranlib) point to NDK's llvm-* versions,
+          # so make never looks for arm-linux-gnueabihf-ar
           make -j$(nproc) \
             ARCH=arm \
-            CROSS_COMPILE=arm-linux-gnueabihf- \
-            CC="$TOOLCHAIN/bin/armv7a-linux-androideabi21-clang" \
+            CROSS_COMPILE=armv7a-linux-androideabi21- \
+            CC="$BIN/armv7a-linux-androideabi21-clang" \
+            AR="$BIN/llvm-ar" \
+            NM="$BIN/llvm-nm" \
+            STRIP="$BIN/llvm-strip" \
+            RANLIB="$BIN/llvm-ranlib" \
+            OBJCOPY="$BIN/llvm-objcopy" \
+            OBJDUMP="$BIN/llvm-objdump" \
             HOSTCC=gcc \
             LDFLAGS="-static -Wl,--build-id=sha1" \
-            CFLAGS="-O2 -march=armv7-a -mfloat-abi=softfp -mfpu=vfpv3-d16 -D__ANDROID_API__=21 -fPIC"
+            CFLAGS="-O2 -march=armv7-a -mfloat-abi=softfp -mfpu=vfpv3-d16 -fPIC"
 
       - name: Verify ELF
         run: |
