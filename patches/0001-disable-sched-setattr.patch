@@ -1,0 +1,48 @@
+--- a/libbb/execable.c
++++ b/libbb/execable.c
+@@ -1,3 +1,9 @@
++// Force-disable sched_setattr to avoid SIGSYS on old Android kernels (3.14)
++#ifdef __NR_sched_setattr
++# undef __NR_sched_setattr
++#endif
++#define __NR_sched_setattr 0
++
+ /*
+  * Copyright (C) 2009 Denys Vlasenko
+  *
+--- a/miscutils/chrt.c
++++ b/miscutils/chrt.c
+@@ -1,3 +1,9 @@
++// Disable sched_setattr path on old kernels
++#ifdef __NR_sched_setattr
++# undef __NR_sched_setattr
++#endif
++#define __NR_sched_setattr 0
++
+ /*
+  * chrt - manipulate real-time attributes of a process
+  *
+--- a/miscutils/ionice.c
++++ b/miscutils/ionice.c
+@@ -1,3 +1,9 @@
++// Disable sched_setattr path on old kernels
++#ifdef __NR_sched_setattr
++# undef __NR_sched_setattr
++#endif
++#define __NR_sched_setattr 0
++
+ /*
+  * ionice - sets/gets process io scheduling class and priority
+  *
+--- a/miscutils/taskset.c
++++ b/miscutils/taskset.c
+@@ -1,3 +1,9 @@
++// Disable sched_setattr path on old kernels
++#ifdef __NR_sched_setattr
++# undef __NR_sched_setattr
++#endif
++#define __NR_sched_setattr 0
++
+ /*
+  * taskset - retrieve or set a process's CPU affinity
+  *
